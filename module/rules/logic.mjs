@@ -311,16 +311,46 @@ function treatLight(i){
   toast('Легкий наслідок проліковано.'); render();
 }
 /* Пролікований наслідок минає сам (вікі «Відновлення ОЗ та лікування наслідків»): легкий — наприкінці наступної сцени
-   (або наступного дня), середній — наприкінці наступної сесії, тяжкий — наприкінці другої сесії після лікування */
+   (або наступного дня), середній — наприкінці наступної сесії, тяжкий — наприкінці другої сесії після лікування.
+   Відлік (автор, 2026-12-01; вердикт Fable): одна функція, за якою і напис на аркуші, і саме зняття.
+   treatedDue(k) → null (не проліковано) або {unit:'scene'|'session', left}: left — скільки ще кінців цієї одиниці після
+   поточної; 0 — зникне наприкінці цієї. Штамп consAt[k] ставить перший кінець сцени після галочки; без штампа — «щойно» */
+const TREAT_SESSIONS={m:1,m2:1,h:2};
+function treatedDue(k){
+  const T=st.consT||{}; if(!T[k] || !String((st.cons||{})[k]||'').trim()) return null;
+  const c=chem(); const a=(st.consAt||{})[k];
+  if(k==='l') return {unit:'scene', left: a ? Math.max(0,(a.scene||0)+1-(c.sceneAbs||0)) : 1};
+  const n=TREAT_SESSIONS[k]; if(!n) return null;
+  return {unit:'session', left: a ? Math.max(0,(a.session||1)+n-(c.session||1)) : n};
+}
+/* Напис відліку (похідні від вікі фрази, затвердив автор 2026-12-01); ключ — (unit, left), не тяжкість */
+function treatedDueText(d){
+  if(!d) return '';
+  if(d.unit==='scene') return d.left>0 ? 'зникне наприкінці наступної сцени (або наступного дня)' : 'зникне наприкінці цієї сцени';
+  return d.left>=2 ? 'зникне наприкінці другої сесії після цієї' : d.left===1 ? 'зникне наприкінці наступної сесії' : 'зникне наприкінці цієї сесії';
+}
+/* Коротка позначка відліку для статусів аркуша (макет Б, 2026-12-02, рішення диспетчера за дорученням автора); повне
+   речення — у підказці. Годинник у текстовому вигляді (U+231B U+FE0E): кольорове емодзі на рожевому чипі не видно */
+function treatedDueShort(d){
+  if(!d) return '';
+  const t = d.unit==='scene' ? (d.left>0 ? 'до кінця наст. сцени' : 'до кінця сцени')
+    : d.left>=2 ? 'до кінця 2-ї сесії' : d.left===1 ? 'до кінця наст. сесії' : 'до кінця сесії';
+  return '⌛︎ '+t;
+}
+/* Рядки відліку для повідомлення кінця (і картки кінця в чаті): лише ті, що рахуються цією одиницею (автор, 2026-12-01, макет В) */
+function treatedDueLines(unit){
+  const N={l:'Легкий',m:'Середній',m2:'Середній',h:'Тяжкий'}; const out=[];
+  ['l','m','m2','h'].forEach(k=>{ const d=treatedDue(k); if(d && d.unit===unit) out.push(N[k]+' пролікований наслідок «'+String(st.cons[k]).trim()+'» '+treatedDueText(d)+'.'); });
+  return out;
+}
 function healTreated(when){
   const c=chem(); const T=st.consT||(st.consT={}); const A=st.consAt||(st.consAt={}); const out=[];
   const N={l:'Легкий',m:'Середній',m2:'Середній',h:'Тяжкий'};
   ['l','m','m2','h'].forEach(k=>{
     if(!T[k] || !String(st.cons[k]||'').trim()){ delete A[k]; return; }
-    const a=A[k]; let go=false;
-    if(!a){ A[k]={scene:c.sceneAbs||0, session:c.session||1}; if(k==='l' && when!=='scene') go=true; }
-    else if(k==='l') go = when==='scene' ? (c.sceneAbs||0)>a.scene : true;
-    else if(when==='session') go = (c.session||1) >= a.session + (k==='h'?2:1);
+    if(!A[k]) A[k]={scene:c.sceneAbs||0, session:c.session||1};
+    const d=treatedDue(k);
+    const go = d.unit==='scene' ? (when!=='scene' || d.left===0) : (when==='session' && d.left===0);
     if(go){ out.push(N[k]+' пролікований наслідок «'+String(st.cons[k]).trim()+'» минув — слот вільний.'); st.cons[k]=''; T[k]=false; delete A[k]; }
   });
   return out;
@@ -339,6 +369,7 @@ function endScene(quiet){
   if(un.length) msgs.push('Без дози в цій сцені: '+un.map(a=>a.drug).join(', ')+'. Якщо персонаж не вживав довше ніж одну сцену (або день), він отримує середній наслідок «ломка».');
   msgs.push(...healTreated('scene'));
   c.used=[]; c.sceneNo=(c.sceneNo||1)+1; c.sceneAbs=(c.sceneAbs||0)+1;
+  if(!quiet) msgs.push(...treatedDueLines('scene')); // після нового номера сцени: «зникне наприкінці цієї сцени»
   c.last='Кінець сцени. '+(msgs.join(' ')||'Сценові ефекти скинуто.');
   if(!quiet) toast('Сцену завершено.'); render();
 }
@@ -359,7 +390,7 @@ function endSession(){
   let modN=0; [...st.weapons, ...st.armor].forEach(x=>(x.mods||[]).forEach(m=>{ const want=m.crit?2:1; if(String(m.n||'').trim() && (m.inv||0)<want){ m.inv=want; modN++; } m.u=(m.inv||0)<=0; }));
   const fd=(st.fdCur===''||st.fdCur==null)?d.fd:(parseInt(st.fdCur,10)||0); let fdMsg='';
   if(fd<d.fd){ st.fdCur=String(d.fd); fdMsg=' Жетони Долі відновлено до '+d.fd+'.'; }
-  c.last='Кінець сесії '+S+'.'+(sess.length?' Штраф до кінця сесії минув: '+sess.map(e=>e.drug).join(', ')+'.':'')+(cured.length?' Минула залежність: '+cured.join(', ')+'.':'')+fdMsg+(modN?' Модифікації знову дають безкоштовне Посилення.':'')+(c.addictions.some(a=>!a.incurable)?' Залежність минає наприкінці наступної сесії, якщо протягом неї персонаж жодного разу не вживав.':'')+(healed.length?' '+healed.join(' '):'')+' '+sceneMsg;
+  c.last='Кінець сесії '+S+'.'+(sess.length?' Штраф до кінця сесії минув: '+sess.map(e=>e.drug).join(', ')+'.':'')+(cured.length?' Минула залежність: '+cured.join(', ')+'.':'')+fdMsg+(modN?' Модифікації знову дають безкоштовне Посилення.':'')+(c.addictions.some(a=>!a.incurable)?' Залежність минає наприкінці наступної сесії, якщо протягом неї персонаж жодного разу не вживав.':'')+(healed.length?' '+healed.join(' '):'')+(()=>{ const due=treatedDueLines('session'); return due.length?' '+due.join(' '):''; })()+' '+sceneMsg;
   toast('Сесію завершено.'); render();
 }
 function chemAct(a, b){
@@ -382,7 +413,7 @@ function chemAct(a, b){
     case 'ko-quick': { st.hpCur='1'; c.last='Швидке відновлення: наприкінці бою персонаж приходить до тями з 1 ОЗ. Наслідки отримує як зазвичай.'; toast('Швидке відновлення: 1 ОЗ.'); render(); return true; }
     case 'ko-adren': { const i=+b.dataset.i; const o=st.other[i]; if(!o) return true; const q=parseInt(o.q,10); if(!isNaN(q)){ if(q-1<=0) st.other.splice(i,1); else o.q=String(q-1); } st.hpCur='1'; c.last=(o.n||'Адреналін')+': персонаж одразу приходить до тями з 1 ОЗ і повертається в сцену. Не діє на тих, хто приречений померти.'; toast('Приходить до тями з 1 ОЗ.'); render(); return true; }
     case 'chem-treat': { treatLight(+b.dataset.i); return true; }
-    case 'chem-reset': { c.rageSession=0; c.session=1; c.sceneNo=1; c.dayNo=1; c.restDay=0; c.addictions.forEach(a=>{ a.since=0; a.lastUse=0; }); c.last='Лічильники скинуто: сесія 1, день 1, сцена 1.'; toast('Лічильники скинуто.'); render(); return true; }
+    case 'chem-reset': { const A=st.consAt||{}; Object.keys(A).forEach(k=>{ if(A[k]) A[k].session=1-((c.session||1)-(A[k].session||1)); }); c.rageSession=0; c.session=1; c.sceneNo=1; c.dayNo=1; c.restDay=0; c.addictions.forEach(a=>{ a.since=0; a.lastUse=0; }); c.last='Лічильники скинуто: сесія 1, день 1, сцена 1.'; toast('Лічильники скинуто.'); render(); return true; }
     case 'chem-eff-del': { const id=b.dataset.id; ['scene','day'].forEach(k=>{ const e=c[k].find(x=>x.id===id); if(e && e.hpTemp>0){ const d=compute(st); st.hpCur=String(Math.max(0,curHp(d)-e.hpTemp)); } c[k]=c[k].filter(x=>x.id!==id); }); render(); return true; }
     case 'chem-add-del': { const i=+b.dataset.i; const a2=c.addictions[i]; if(a2 && !a2.src){ c.addictions.splice(i,1); render(); } return true; }
     case 'chem-add-new': { const v=String(ui.chemNew||'').trim(); if(!v){ toast('Впиши назву речовини.','bad'); return true; } const key=drugOf(v)||v; if(c.addictions.some(x=>x.drug.toLowerCase()===key.toLowerCase())){ toast('Така залежність уже є.','bad'); return true; } c.addictions.push({drug:key, incurable:false, since:c.session, lastUse:c.session}); ui.chemNew=''; render(); return true; }
@@ -1476,7 +1507,7 @@ const QUICK_ASPECTS = [['noKnock','Збитий з ніг','Персонажа �
 function statusChips(d){
   const out=[]; let src=null; const add=(c,t,tip)=>{ const x=tip?[c,t,tip]:[c,t]; if(src) x.src=src; out.push(x); }; const c=chem();
   if(curHp(d)<=0) add('bad','0 ОЗ — вибув зі сцени');
-  ['l','m','m2','h'].forEach(k=>{ if((k!=='m2'||d.medSlots>1) && String(st.cons[k]||'').trim()) add('bad',({l:'Легкий',m:'Середній',m2:'Середній',h:'Тяжкий'})[k]+' наслідок: '+String(st.cons[k]).trim()+((st.consT||{})[k]?' (проліковано)':'')); });
+  ['l','m','m2','h'].forEach(k=>{ if((k!=='m2'||d.medSlots>1) && String(st.cons[k]||'').trim()) { const due=(st.consT||{})[k]?treatedDue(k):null; add('bad',({l:'Легкий',m:'Середній',m2:'Середній',h:'Тяжкий'})[k]+' наслідок: '+String(st.cons[k]).trim()+(due?' ('+treatedDueShort(due)+')':''), due?'Проліковано: '+treatedDueText(due)+'.':''); } /* відлік (автор, 2026-12-01, макет В); коротко з підказкою (макет Б, 2026-12-02) */ });
   if(d.hpRed) add('bad','Макс. ОЗ −'+d.hpRed+' (невдале лікування)');
   c.addictions.forEach(a=>add('bad','Залежність: '+a.drug+(a.incurable?' (невиліковна)':'')));
   const un=unsatAddictions(); const ap=addictionPenalty(un.length); if(ap.t) add('bad','Без дози: '+ap.t);
@@ -1543,6 +1574,11 @@ function statusChips(d){
     chemSeq,
     useItem,
     treatLight,
+    TREAT_SESSIONS,
+    treatedDue,
+    treatedDueText,
+    treatedDueShort,
+    treatedDueLines,
     healTreated,
     endScene,
     newDay,
