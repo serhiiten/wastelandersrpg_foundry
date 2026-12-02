@@ -34,8 +34,12 @@ eq(a.row.status, "none", "19+ closes too");
 ok(/Посиленням/.test(D.rowText(a.row)), "19+ reminds of the aspect with a free invoke");
 a = D.answerRow(w, { op: "rolled", verdict: 1 });
 eq([a.row.status, a.row.verdict, a.deal], ["rolled", 1, null], "10–14 waits for the button");
-const up = D.answerRow(a.row, { op: "rolled", verdict: 2 });
+const up = D.answerRow(a.row, { op: "rolled", verdict: 2, same: true });
 eq(up.row.status, "none", "an aspect after the roll lifts it to 15+: closed, nothing dealt");
+// Fable Ж1 (2026-12-02): a new roll never rerolls a row already rolled; only the same roll changed (an aspect) does
+eq(D.answerRow(a.row, { op: "rolled", verdict: 2 }), null, "a new roll over a rolled row: refused");
+eq(D.answerRow(a.row, { op: "rolled", verdict: 0, same: true }).row.verdict, 0, "the same roll, its verdict changed: taken");
+eq(D.answerRow(w, { op: "rolled", verdict: 1, same: true }).row.status, "rolled", "same on a waiting row: an ordinary roll");
 const ap = D.answerRow(a.row, { op: "apply" });
 eq([ap.row.status, ap.deal], ["half", "half"], "the button on 10–14: half");
 eq(D.answerRow(D.answerRow(w, { op: "rolled", verdict: 0 }).row, { op: "apply" }).deal, "full", "the button on 9−: full");
@@ -75,12 +79,43 @@ ok(!D.aspectSettles({ ...r0, type: "gen" }, { ...r0, type: "gen", aspect: { v: 3
 ok(D.dodgeRollsNow(null, "m", "r0"), "nothing sent: roll");
 ok(!D.dodgeRollsNow({ msg: "m", row: "r0" }, "m", "r0"), "this row's roll already sent: no new roll");
 ok(D.dodgeRollsNow({ msg: "m", row: "r0" }, "m2", "r0"), "another card: roll");
+// Fable Б2 (2026-12-02): the record outlives the panel, so the roll sent must still be the panel's result
+const sent = { msg: "m", row: "r0", time: 7 };
+ok(!D.dodgeRollsNow(sent, "m", "r0", { type: "dodge", time: 7 }), "the same roll still shown: no new roll");
+ok(D.dodgeRollsNow(sent, "m", "r0", { type: "attack", time: 9 }), "another check rolled since: roll");
+ok(D.dodgeRollsNow(sent, "m", "r0", { type: "dodge", time: 9 }), "another avoidance since: roll");
+ok(D.dodgeRollsNow(sent, "m", "r0", null), "no result in the panel: roll");
+ok(D.dodgeRollsNow(sent, "m", "r1", { type: "dodge", time: 7 }), "another row: roll");
+ok(D.dodgeRollsNow(null, "m", "r0", { type: "dodge", time: 7 }), "nothing sent: roll");
+
+// the row a roll answers (Fable Б3 / Ж1)
+const W = { msg: "m2", row: "r0" };
+eq(D.dodgeTarget({ fresh: true, time: 9, bound: { msg: "m", row: "r0", status: "wait" }, waiting: W }), { msg: "m", row: "r0" }, "a new roll: the bound row while it waits");
+eq(D.dodgeTarget({ fresh: true, time: 9, bound: { msg: "m", row: "r0", status: "rolled" }, waiting: W }), W, "the bound row rolled already: the newest waiting one");
+eq(D.dodgeTarget({ fresh: true, time: 9, bound: { msg: "m", row: "r0", status: "rolled" }, waiting: null }), null, "nothing waits: the roll answers nothing (no reroll)");
+eq(D.dodgeTarget({ fresh: true, time: 9, bound: null, waiting: W }), W, "nothing bound: the newest waiting");
+eq(D.dodgeTarget({ fresh: false, time: 7, sent, bound: { msg: "m2", row: "r0", status: "wait" }, waiting: W }), { msg: "m", row: "r0" }, "an aspect: the row the roll was sent to, not the newer attack");
+eq(D.dodgeTarget({ fresh: false, time: 8, sent, bound: { msg: "m", row: "r0", status: "rolled" } }), null, "an aspect on a roll never sent: nowhere");
 
 // ▶ and «Кінець сцени» (author, 2026-12-01): a rolled row lands at its result, a row never rolled is taken back
 const mixed = { rows: { r0: { status: "wait" }, r1: { status: "rolled", verdict: 1 }, r2: { status: "rolled", verdict: 0 }, r3: { status: "half" } } };
 eq(D.rolledRows(mixed).map(([id]) => id), ["r1", "r2"], "only the rolled open rows are settled");
 eq(D.answerRow(mixed.rows.r1, { op: "apply" }).deal, "half", "a rolled 10–14 settles at half");
 eq(D.answerRow(mixed.rows.r2, { op: "apply" }).deal, "full", "a rolled 9− settles in full");
+
+// a roll that answers nothing (dispatcher, 2026-12-02, reviewer's вада 1): no aspect, no token, the line says why
+const ATK = "Цей кидок не йде в атаку: її вже кинуто.", KO = "Цей кидок не рахується: наслідки вже кинуто.";
+const dg = { type: "dodge", verdict: 1, time: 9 };
+eq(D.deadRollNote({ last: dg, sent: { time: 7 }, boundStatus: "rolled" }), ATK, "an avoidance after «Інша перевірка», its row rolled: dead");
+eq(D.deadRollNote({ last: dg, sent: { time: 7 }, boundStatus: "half" }), ATK, "its row settled: dead");
+eq(D.deadRollNote({ last: dg, sent: { time: 9 }, boundStatus: "rolled" }), "", "the roll sent to the row: counts (aspect allowed)");
+eq(D.deadRollNote({ last: dg, sent: { time: 7 }, boundStatus: "wait" }), "", "the row still waits: counts");
+eq(D.deadRollNote({ last: dg, sent: null, boundStatus: null }), "", "an avoidance with no attack bound: an ordinary check");
+eq(D.deadRollNote({ last: { type: "attack", verdict: 1, time: 9 }, sent: { time: 7 }, boundStatus: "rolled" }), "", "another kind: counts");
+eq(D.deadRollNote({ last: { type: "consq", verdict: 1, time: 9 }, koTime: 5 }), KO, "a second consequence roll, the first kept: dead");
+eq(D.deadRollNote({ last: { type: "consq", verdict: 1, time: 5 }, koTime: 5 }), "", "the kept consequence roll itself: counts");
+eq(D.deadRollNote({ last: { type: "consq", verdict: 1, time: 9 }, koTime: null }), "", "nothing kept: counts");
+eq(D.deadRollNote({ last: null, koTime: 5 }), "", "no roll: nothing");
 
 console.log(`dodge: ${checks - failures}/${checks} passed`);
 if (failures) process.exit(1);

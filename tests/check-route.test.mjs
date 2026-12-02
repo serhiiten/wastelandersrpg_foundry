@@ -1,6 +1,8 @@
 // The check panel's small rules (author, 2026-11-22, package П1; module/rules/check-route.mjs).
 // Run: node tests/check-route.test.mjs
-import { keepTargets, presetKey, presetOfWeapon, routeOf, unfinished } from "../module/rules/check-route.mjs";
+import { dockAction, keepTargets, presetIndexOf, presetKey, presetOfWeapon, routeOf, samePreset, unfinished, waitsForAction } from "../module/rules/check-route.mjs";
+import * as Core from "../module/rules/core.mjs";
+import { createLogic } from "../module/rules/logic.mjs";
 
 let failures = 0, checks = 0;
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log("FAIL " + m); } };
@@ -43,6 +45,59 @@ ok(unfinished(atk(0), false, true), "grenade failure, nothing thrown → unfinis
 ok(!unfinished(atk(0, { dmg: { key: "o0" } }), false, true), "grenade failure thrown → finished");
 ok(!unfinished(atk(0, { fuh: "Витрачено: Граната." }), false, true), "grenade failure written off by «Фух» → finished");
 ok(!keepTargets(atk(0), false, true), "grenade failure → targets cleared (its zone, not the targets)");
+
+// 2026-12-02 (mockup 2В; Fable Ж3): the ready check of an avoidance / the check owed, by kind and attribute, on the real list
+{
+  Core.setRandom(Core.mulberry32(1));
+  const L = createLogic({ st: Core.rollCharacter(null), ui: {} });
+  const P = L.ROLL_PRESETS;
+  ok(P[presetIndexOf(P, "dodge", "VP")]?.l === "ВП — фізична шкода", "dodge ВП → «ВП — фізична шкода»");
+  ok(P[presetIndexOf(P, "dodge", "IN")]?.l === "ІН — психічна шкода", "dodge ІН → «ІН — психічна шкода»");
+  ok(P[presetIndexOf(P, "dodge", "VTR")]?.l === "ВТР — отрута, радіація", "dodge ВТР → «ВТР — отрута, радіація»");
+  ok(P[presetIndexOf(P, "consq", "VTR")]?.l === "Отримання наслідків", "consq → «Отримання наслідків», any attribute");
+  ok(presetIndexOf(P, "dodge", "SPR") === null, "dodge on СПР: no ready check");
+  ok(presetIndexOf(P, "attack", "SPR") === null && presetIndexOf(P, "gen", "VP") === null, "other kinds: none");
+}
+
+// 2026-12-02 (mockup 1А; Fable): a result still waiting for the user's action
+ok(!waitsForAction({ last: null }), "nothing rolled: nothing held");
+ok(waitsForAction({ last: atk(1) }), "an attack's damage not rolled: held");
+ok(!waitsForAction({ last: atk(1, { dmg: { total: 5 } }) }), "its damage dealt: not held");
+ok(waitsForAction({ last: atk(1, { dmg: { total: 5 } }), split: true }), "a split not sent: held");
+ok(waitsForAction({ last: { type: "med", verdict: 2, time: 1 } }), "healing not applied: held");
+ok(!waitsForAction({ last: { type: "med", verdict: 2, time: 1, hx: "Вилікувано." } }), "healing applied: not held");
+ok(waitsForAction({ last: { type: "dodge", verdict: 1, time: 1 }, dodgeOpen: true }), "an avoidance of another open row: held");
+ok(!waitsForAction({ last: { type: "dodge", verdict: 1, time: 1 } }), "an avoidance done (or of the item itself): not held");
+ok(!waitsForAction({ last: { type: "gen", verdict: 1, time: 1 } }), "a plain check: not held");
+
+// 2026-12-02 (idea 1; Fable Ж2): the same avoidance / check owed opened again keeps its result
+const dl = { type: "dodge", verdict: 1, time: 7 }, pend = { msg: "m", row: "r0" };
+ok(samePreset({ preset: { type: "dodge", attr: "VP" }, last: dl, pend, sent: { ...pend, time: 7 }, rowOpen: true }), "the avoidance sent to this open row: same");
+ok(!samePreset({ preset: { type: "dodge" }, last: dl, pend, sent: { ...pend, time: 7 }, rowOpen: false }), "its row closed: a new one");
+ok(!samePreset({ preset: { type: "dodge" }, last: dl, pend, sent: { ...pend, time: 6 }, rowOpen: true }), "an older roll sent: a new one");
+ok(!samePreset({ preset: { type: "dodge" }, last: dl, pend: { msg: "m", row: "r1" }, sent: { ...pend, time: 7 }, rowOpen: true }), "another row: a new one");
+ok(!samePreset({ preset: { type: "dodge" }, last: dl, pend, sent: null, rowOpen: true }), "never sent: a new one");
+ok(!samePreset({ preset: { type: "dodge" }, last: { type: "attack", verdict: 1, time: 7 }, pend, sent: { ...pend, time: 7 }, rowOpen: true }), "another check in the panel: a new one");
+ok(samePreset({ preset: { type: "consq" }, last: { type: "consq", verdict: 1, time: 5 }, koTime: 5 }), "the check owed, its kept roll: same");
+ok(!samePreset({ preset: { type: "consq" }, last: { type: "consq", verdict: 1, time: 5, hx: "Записано." }, koTime: 5 }), "written already: a new one");
+ok(!samePreset({ preset: { type: "consq" }, last: { type: "consq", verdict: 1, time: 5 }, koTime: null }), "nothing kept (a second fall): a new one");
+ok(!samePreset({ preset: { type: "consq" }, last: { type: "consq", verdict: 1, time: 5 }, koTime: 4 }), "another roll kept: a new one");
+ok(!samePreset({ preset: { attr: "VP" }, last: dl }), "a sheet's attribute: never the same");
+
+// 2026-12-02 (mockup 1А; reviewer's вада 2): what the dock's «Зробити перевірку» does
+const IT = { kind: "dodge", msg: "m", row: "r0", actor: "A" };
+ok(dockAction({ rendered: false, it: null }) === "toggle", "nothing waits, closed: the plain panel opens");
+ok(dockAction({ rendered: true, it: null }) === "close", "nothing waits, open: closes");
+ok(dockAction({ rendered: false, it: IT }) === "open", "an attack waits, closed: its avoidance opens");
+ok(dockAction({ rendered: false, it: IT, held: true }) === "asWas", "a result to act on, closed: the panel as it was");
+ok(dockAction({ rendered: true, it: IT, shows: true }) === "close", "open on the waiting avoidance: closes");
+ok(dockAction({ rendered: true, it: IT, sameActor: true, held: true }) === "close", "open as it was (an unfinished result): closes");
+ok(dockAction({ rendered: true, it: IT, sameActor: true, keeps: true }) === "close", "«Інша перевірка» after the rolled avoidance: closes, no redraw");
+ok(dockAction({ rendered: true, it: IT, sameActor: true }) === "open", "open on another check, the attack not rolled: opens its avoidance");
+ok(dockAction({ rendered: true, it: { ...IT, status: "rolled" }, sameActor: true }) === "close", "another kind chosen after the avoidance rolled (result gone): closes");
+ok(dockAction({ rendered: true, it: { ...IT, kind: "consq", status: "rolled" }, sameActor: true }) === "open", "a consequence rolled, not written: opens to write it");
+ok(dockAction({ rendered: false, it: { ...IT, status: "rolled" } }) === "open", "closed, the avoidance rolled: opens it (its result)");
+ok(dockAction({ rendered: true, it: IT, sameActor: false, held: true, keeps: true }) === "open", "another character shown: opens the waiting one");
 
 console.log(failures ? `check-route: ${failures} of ${checks} FAILED` : `check-route: all ${checks} passed`);
 process.exit(failures ? 1 : 0);
