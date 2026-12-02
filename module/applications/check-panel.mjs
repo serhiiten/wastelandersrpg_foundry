@@ -15,14 +15,14 @@ import { attackMode, choiceEmpOnly, damageEffects, dieSides, dieTypes, isDamageE
 import { atkIgnores, atkIgnoreN, applyParts } from "../rules/battle.mjs";
 import { clearTargets, sendBlast, sendDamage, sendEffects, sendSplitDamage } from "./apply-damage.mjs";
 import { chipsLeft, directedHalf, isBlast, spendOne, DIRECTED } from "../rules/grenade-fail.mjs";
-import { dockAction, keepTargets, presetIndexOf, presetKey, presetOfWeapon, routeOf, samePreset, unfinished, waitsForAction } from "../rules/check-route.mjs";
+import { dockAction, keepTargets, litPreset, presetIndexOf, presetKey, presetOfWeapon, routeOf, samePreset, skillOnOpen, unfinished, waitsForAction } from "../rules/check-route.mjs";
 import { clampShare, effectTargetIdle, evenSplit, splitBlock, splitLeft } from "../rules/damage-split.mjs";
 import { offer as fxOffer, effectOf, effectText, toggle as fxToggle, keep as fxKeep, hitFx } from "../rules/attack-effects.mjs";
 import { activeCover, isCoverText } from "../rules/cover.mjs";
 import { koRollFrom } from "../rules/battle-health.mjs";
 import { pendOf, answerPending, openRowOf, waitRowOf } from "./pending-attack.mjs";
 import { waitingNow, providerOf } from "./waiting.mjs";
-import { pickWait } from "../rules/waiting.mjs";
+import { dodgeMoreText, dodgesBesides, pickWait } from "../rules/waiting.mjs";
 import { rowTotal, rowDeal, rowClosed, rowText, ATTR_SHORT, aspectSettles, dodgeRollsNow, dodgeTarget, deadRollNote } from "../rules/dodge.mjs";
 import { checkPenalty, spendCheckStates } from "./states.mjs";
 import { nearbyFor, nearbyHtml, spendNearby, consqOffer, consqHtml, consqWrite, koRollLast, medOffer, medHtml, medPress, healGate } from "./battle-health.mjs";
@@ -454,6 +454,10 @@ class CheckPanel extends HandlebarsApplicationMixin(ApplicationV2) {
       + (R.last?.type === "dodge" && this.#sent?.msg === p.msg?.id && this.#sent?.row === id && this.#sent?.time === R.last.time
         ? `<span class="pust-pendbar-st">Або виклич аспект: шкоду за новим результатом буде застосовано одразу.</span>` : "");
     else tail = `<span class="pust-pendbar-st">${esc(rowText(row, pend.attr))}</span>`;
+    // the other attacks waiting for this character's avoidance (check-nits вада 2, option А; the author, 2026-12-02): the bound
+    // one first, then the panel moves on to the next by itself
+    const more = dodgeMoreText(dodgesBesides(waitingNow(this.actor.uuid), p.msg?.id, id));
+    if (more) tail += `<span class="pust-pendbar-st pust-pendbar-more">${esc(more)}</span>`;
     return `<div class="pust-pendbar${rowClosed(row) ? " done" : ""}"><i class="fa-solid fa-shield-halved"></i><span>${what}</span>${tail}</div>`;
   }
 
@@ -501,7 +505,8 @@ class CheckPanel extends HandlebarsApplicationMixin(ApplicationV2) {
       L.applyTypeDefaults(p.type);
     }
     if (p.attr) R.attr = p.attr;
-    if (p.skill) R.skill = p.skill;
+    // an avoidance or the check owed rolls the attribute alone: the attack's skill before it goes (check-nits вада 1)
+    if (p.type || p.skill) R.skill = skillOnOpen(p.type, p.skill, R.skill);
     if (p.weapon != null && st.weapons[+p.weapon]) {
       R.type = "attack";
       L.applyTypeDefaults("attack");
@@ -1254,7 +1259,7 @@ class CheckPanel extends HandlebarsApplicationMixin(ApplicationV2) {
     const { L: kL } = evaluate(this.actor);
     const kR = this.#load(kL);
     const ki = presetIndexOf(kL.ROLL_PRESETS, kR.type, kR.attr);
-    const pk = ki != null ? pickedKey(kL, "preset", ki) : PICKED.get(this.actor.uuid);
+    const pk = litPreset(kR.type, ki != null ? pickedKey(kL, "preset", ki) : null, PICKED.get(this.actor.uuid));
     if (pk) {
       root.querySelectorAll('button[data-r="preset"], button[data-r="xpreset"]').forEach((b) => {
         const on = pickedKey(kL, b.dataset.r, b.dataset.v) === pk;

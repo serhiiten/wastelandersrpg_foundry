@@ -1,5 +1,5 @@
-2026/12/02-16:30:50.741 2c34 Delete type=3 #1
-2026/12/02-16:30:50.748 8804 Level-0 table #5: started
-2026/12/02-16:30:50.751 8804 Level-0 table #5: 112200 bytes OK
-2026/12/02-16:30:50.752 8804 Delete type=0 #3
-2026/12/02-16:30:50.753 8804 Manual compaction at level-0 from '!adventures!TOPRKVrwVy5BAdeQ' @ 72057594037927935 : 1 .. '!adventures!TOPRKVrwVy5BAdeQ' @ 0 : 0; will stop at (end)
+2026/12/02-16:52:22.025 4cb4 Delete type=3 #1
+2026/12/02-16:52:22.032 4f0c Level-0 table #5: started
+2026/12/02-16:52:22.034 4f0c Level-0 table #5: 112200 bytes OK
+2026/12/02-16:52:22.036 4f0c Delete type=0 #3
+2026/12/02-16:52:22.036 4f0c Manual compaction at level-0 from '!adventures!TOPRKVrwVy5BAdeQ' @ 72057594037927935 : 1 .. '!adventures!TOPRKVrwVy5BAdeQ' @ 0 : 0; will stop at (end)
