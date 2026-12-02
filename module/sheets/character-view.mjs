@@ -355,11 +355,14 @@ export function buildView(st, d, L, ui = {}) {
       booster: D?.booster && !/\(/.test(o.n || "")
         ? [{ v: "", n: "атрибут…", sel: !o.attr }].concat(ATTRS.filter((A) => A.k !== "UDCH").map((A) => ({ v: A.k, n: A.s, sel: o.attr === A.k })))
         : null,
+      // Гідра / Меланжева кислота: which untreated consequence it heals (mockup А, author 2026-12-02)
+      fastHeal: D?.fastHeal ? L.fastHealOptions?.(o, d) || null : null,
+      fastHealLabel: D?.fastHeal ? L.fastHealLabel?.(D, key) || "" : "",
       treat: !!(D && (D.heal || D.superHeal) && consL && !st.consT?.l),
       desc: D?.d || "", // the drug's description (the compact sheet shows it; author, 2026-11-17)
       atk: expl.has(i), atkD: expl.get(i) || "", // a grenade / explosive: «Атака» with it (СПР + Техніка)
     };
-    row.hasActs = row.usable || row.power || !!row.booster || row.treat; // «Вжити» and the rest take the end of the note's column
+    row.hasActs = row.usable || row.power || !!row.booster || !!row.fastHeal || row.treat; // «Вжити» and the rest take the end of the note's column
     // the card's stripe by the kind of thing (author, 2026-11-15): chems, explosives, power cells, everything else
     row.kind = row.usable || row.booster || row.treat ? "chem" : row.power ? "power" : /гранат|динаміт|вибухівк|\bміна\b|\bміни\b/i.test(`${o.n} ${o.note}`) ? "boom" : "gear";
     return row;
@@ -431,7 +434,9 @@ export function buildView(st, d, L, ui = {}) {
     imps, xp: st.xp || 0, xpSpent: d.xpSpent, xpLeft: d.xpLeft, modelBonus: st.exp,
     hasModel: d.has("Експериментальна модель"),
     // «Отримання наслідків» (A6): doomed, or back with 1 HP at the scene's end
-    ko: { doomed: !!st.ko?.doomed, wake: !st.ko?.doomed && !!st.ko?.wake },
+    // the check owed for a fall to 0 HP (plan 2026-12-02-zero-hp-consequences): «Перевірка отримання наслідку» glows, and the
+    // «0 ОЗ» row stays while it is owed though the HP are back above 0 (Fable 5: «Друге дихання», a GM's fix)
+    ko: { doomed: !!st.ko?.doomed, wake: !st.ko?.doomed && !!st.ko?.wake, need: (parseInt(st.ko?.need?.n, 10) || 0) > 0 },
     hp: L.curHp(d), hpMax, hpRed: d.hpRed, fd, fdMax: d.fd, hpBar: hpBar(L.curHp(d), hpMax),
     armor: d.armorTotal + L.chemArmor(), psi: d.psiTotal + L.chemPsi(),
     cons, buy, sit, quickAspects, defenses, restBlock,

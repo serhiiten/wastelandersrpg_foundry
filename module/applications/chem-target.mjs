@@ -12,7 +12,7 @@
 import { activeGmHere } from "../helpers/main-window.mjs";
 import { DRUGS, OFFICIAL_DRUGS, boosterAttr, drugOf, registerCustomDrugs } from "../rules/core.mjs";
 import { createLogic } from "../rules/logic.mjs";
-import { planHeal, spendDose, useCopyOn } from "../rules/chem-target.mjs";
+import { planHeal, spendDose, targetFastHeal, targetRow, useCopyOn } from "../rules/chem-target.mjs";
 import { targetProfile } from "../rules/target-profile.mjs";
 import { applyHeal, clearTargets } from "./apply-damage.mjs";
 import { readState, runAction } from "./character-actions.mjs";
@@ -40,6 +40,22 @@ function pcCard(giver, key, target, last) {
   // the engine's line about the row it used up speaks of the dose's copy, not of anyone's gear
   text = text.replace(/\s*Це була остання[^.]*\./g, "").trim();
   return `<div class="pust-chat pust-dmgapply pust-healapply"><div class="pust-da-hd"><i class="fa-solid fa-syringe"></i><span class="pust-da-title">${esc(key)}: ${esc(giver)} → ${esc(target)}</span></div><div class="pust-da-text">${esc(text)}</div></div>`;
+}
+
+/** «На ціль» with Гідра / Меланжева кислота: the target's consequence (the texts of mockup Б, author 2026-12-02); null — cancelled */
+async function pickTargetCons(key, slots) {
+  const list = slots.map((x, j) => `<label class="pust-fh-opt"><input type="radio" name="cons" value="${esc(x.v)}"${j === 0 ? " checked" : ""}> ${esc(x.n)}</label>`).join("");
+  const r = await foundry.applications.api.DialogV2.wait({
+    window: { title: `${key}: який наслідок вилікувати?` },
+    content: `<div class="pust-fh-pick">${list}</div>`,
+    buttons: [
+      { action: "ok", label: "Вилікувати", default: true, callback: (ev, btn) => btn.form?.elements?.cons?.value ?? null },
+      { action: "cancel", label: "Скасувати" },
+    ],
+    rejectClose: false,
+    modal: true, // a click on the sheet must not hide it behind (live test 2026-12-02): the sheet's actions wait for it
+  });
+  return r === "cancel" ? null : r;
 }
 
 /** The target's side for a player character (whoever writes it: the user or the GM) */
@@ -85,14 +101,25 @@ export async function useOnTarget(giverActor, i) {
   if (!D) { warn("Це не медикамент."); return false; }
   const q = parseInt(o.q, 10);
   if (!Number.isNaN(q) && q <= 0) { warn("Цієї речі не лишилося."); return false; }
-  const row = { n: o.n };
+  let attr = null;
   if (D.booster) {
-    const attr = boosterAttr(o);
+    attr = boosterAttr(o);
     if (!attr) { warn("Обери в рядку, який атрибут підсилює бустер."); return false; }
-    row.attr = attr;
   }
+  const row = targetRow(o, attr);
   const canWrite = game.user.isGM || target.isOwner;
   if (!canWrite && !game.users.activeGM) { warn("Дозу на чужу ціль застосовує Доглядач, а його зараз немає в грі."); return false; }
+  // Гідра / Меланжева кислота on a character: which of the TARGET's untreated consequences (author, 2026-12-02; the giver's own
+  // choice in the row is about the giver's slots and never travels); none — the dose still goes (addiction), one — no window
+  if (D.fastHeal && target.type === "character") {
+    const t = targetFastHeal(createLogic({ st: readState(target), toast: () => {} }));
+    if (t.cons) row.cons = t.cons;
+    else if (t.pick) {
+      const k = await pickTargetCons(key, t.pick);
+      if (!t.pick.some((x) => x.v === k)) return false;
+      row.cons = k;
+    }
+  }
   const giver = giverActor.name;
   const def = OFFICIAL_DRUGS.has(key) ? undefined : JSON.parse(JSON.stringify(D));
 

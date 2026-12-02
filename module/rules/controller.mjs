@@ -14,7 +14,7 @@ import { speciesToX } from "./designer.mjs";
 import { usePowerCell } from "./power-cell.mjs";
 import { CONS_PRICE, consPlan, healPlan, supPlan } from "./char-services.mjs";
 import { chemReset, freePerk, usePerk } from "./perk-uses.mjs";
-import { dropSituational, sceneEndHealth } from "./battle-health.mjs";
+import { dropSituational, koClear, sceneEndHealth } from "./battle-health.mjs";
 import { isCoverText } from "./cover.mjs";
 import { GRANTS, GRANT_FEATS, SKILL_IMPS, grantTarget, lastingCaps, startPicks, stepSkill } from "./skill-sources.mjs";
 import {
@@ -190,7 +190,13 @@ export function createController(st, L, { toast = () => {}, rng, cat } = {}) {
       if (st.arch === "Псионік") st.arch = "";
     }
     if (/^(species|exp|set\.free)$/.test(k) || k.startsWith("imp.")) clampAttrs();
-    if (k.startsWith("cons.") && !String(v || "").trim()) st.consT[k.slice(5)] = false;
+    // not treated (the name erased or the tick cleared): no countdown stamp, so a new tick counts afresh, without Гідра's mark
+    // (the HTML sheet's onChange; actorToState drops it on read as well)
+    if ((k.startsWith("cons.") && !String(v || "").trim()) || (k.startsWith("consT.") && !v)) {
+      const s = k.slice(k.indexOf(".") + 1);
+      st.consT[s] = false;
+      if (st.consAt) delete st.consAt[s];
+    }
     return true;
   }
 
@@ -691,6 +697,11 @@ export function createController(st, L, { toast = () => {}, rng, cat } = {}) {
         sceneEndHealth(st, L, compute(st));
         return true;
       }
+      // the GM's «Без наслідків» (plan 2026-12-02-zero-hp-consequences, answer 4 — А): the check owed for a fall is taken back;
+      // the button is the GM's only (the sheet's template); the Fate token stays
+      case "ko-clear":
+        koClear(st);
+        return true;
       // the doomed (A6, author 2026-11-21): the adrenaline still works — the table decides — but says so
       case "ko-adren":
         if (st.ko?.doomed) toast("Персонаж приречений: за правилами адреналін на приречених не діє. Вирішує стіл.", "bad");
